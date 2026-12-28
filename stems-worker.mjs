@@ -1,6 +1,6 @@
 // HTDemucs 6-stem ONNX, MIT license. Model and runtime are loaded only on request.
 // Audio is never uploaded: the only remote requests are static model/runtime assets.
-import {separateChunks,STEMS} from './stems-core.mjs?v=1.03';
+import {separateChunks,STEMS} from './stems-core.mjs?v=1.04';
 const MODEL='https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/49df9b6989cf2150840ea65b0bef77a2e471b678/htdemucs_6s_fp16weights.onnx';
 const MODEL_BYTES=136428532;
 const SHA256='7ce55792e2231c93fbf92de95f5fd5b3a5e6c89f7db690dfd693e8f1dce56869';

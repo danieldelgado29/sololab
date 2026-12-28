@@ -1,4 +1,4 @@
-# SoloLab V1.03
+# SoloLab V1.04
 PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentizar conservando la afinación. Diseño para iPhone, también usable desde escritorio.
 
 ## Instalación
@@ -49,3 +49,11 @@ WaveSurfer.js 7.12.12, incluidas las regiones, vendorizado localmente bajo BSD 3
 - La separación en Safari/iPhone físico necesita validación; si el dispositivo no tiene memoria suficiente, el procesamiento puede fallar o el sistema puede cerrar la página. La canción original no se altera. El reproductor sigue funcionando sin IA.
 - Modelo MIT: https://huggingface.co/StemSplitio/htdemucs-6s-onnx (revisión 49df9b6989cf2150840ea65b0bef77a2e471b678). Arquitectura/entrenamiento: https://github.com/facebookresearch/demucs. Exportación ONNX MIT: https://github.com/StemSplit/demucs-onnx. Runtime MIT: https://github.com/microsoft/onnxruntime, versión 1.31.1.
 - Prueba de algoritmos: `node tests/stems-core.mjs`. Prueba de extremo a extremo con los pesos auténticos y el runtime: descarga el ONNX de la revisión anterior, instala `onnxruntime-web@1.31.1`, define SOLOLAB_TEST_MODEL (archivo ONNX) y SOLOLAB_TEST_ORT (dist de ONNX Runtime), ejecuta `python tests/serve-model.py` y, en otra terminal con Playwright, `node tests/stems-browser.cjs`. Solo se usan señales de calibración, sin música.
+
+
+### V1.04 · Biblioteca de separaciones
+- Al terminar la inferencia, guarda automáticamente las seis pistas estéreo de 32 bits float en IndexedDB, sin recomprimir, junto con la referencia al archivo original. La copia original se guarda una sola vez.
+- La base de datos existente se actualiza de versión 1 a 2 sin borrar canciones. Los metadatos se almacenan por separado de las muestras para que al abrir la biblioteca no se cargue todo el audio.
+- Al reabrir SoloLab, recupera la última separación guardada; en Biblioteca → Separaciones IA se pueden abrir las anteriores, incluso sin internet o modelo. Separar otra vez exactamente el mismo intervalo del mismo archivo recupera la copia existente.
+- Se conservan Solo/Mute, volumen, velocidad, afinación, loop, marcadores y zoom. Los proyectos separados y los archivos originales se gestionan de forma independiente; una canción con separaciones no puede eliminarse de la biblioteca hasta eliminar sus separaciones asociadas.
+- La grabación original se conserva y los resultados de IA no se suben a la nube. Un fragmento de 30 segundos ocupa aproximadamente 61 MiB para las seis pistas PCM estéreo, además de la copia original si no estaba guardada. Espera a ver «Guardada ✓» antes de cerrar; los datos pueden desaparecer si se borran los datos del sitio o el navegador elimina almacenamiento. Para copias independientes, conserva tus archivos originales y usa Exportar mezcla.

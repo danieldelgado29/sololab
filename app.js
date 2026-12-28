@@ -1,4 +1,5 @@
-import {STEMS,LABELS,SAMPLE_RATE,LIMIT,mixStems,encodeWave} from './stems-core.mjs?v=1.03';
+import {getRecord,listRecords,putTrack,deleteTrack,saveSeparatedProject,deleteSeparatedProject,saveProjectPrefs} from './storage.mjs?v=1.04';
+import {STEMS,LABELS,SAMPLE_RATE,LIMIT,mixStems,encodeWave} from './stems-core.mjs?v=1.04';
 import WaveSurfer from './vendor/wavesurfer.esm.js';
 import RegionsPlugin from './vendor/regions.esm.js';
 
@@ -21,7 +22,8 @@ const regions = ws.registerPlugin(RegionsPlugin.create());
 
 const state = {file:null,key:null,duration:0,a:0,b:0,loop:false,cycleDefined:false,rate:100,pitch:true,markerId:null,markers:[],region:null,saved:false,loading:false,loadId:0,raf:0};
 let loopSeeking = false, lastLoopTrigger=0;
-let stemJob=null,stemMode=null;
+let stemJob=null,stemMode=null,stemRestoreSeq=0;
+const LAST_STEM='sololab:last-separation-v1';
 let zoomLevel=0, cycleGesture=null, pinchGesture=null, desktopGesture=null, pinchFrame=0, pinchPending=null, suppressWaveClickUntil=0;
 let visible={start:0,end:0,width:0,total:0}, viewportFrame=0;
 const presets = [...document.querySelectorAll('[data-rate]')];
@@ -50,6 +52,7 @@ function readLocal(key,fallback){try {return JSON.parse(localStorage.getItem(key
 function saveLocal(key,v){try{localStorage.setItem(key,JSON.stringify(v));}catch{status('No hay espacio para guardar preferencias.');}}
 function sessionKey(){return 'sololab:session:'+state.key;}
 function remember(){
+  if(stemMode){if(stemMode.active&&!state.loading)rememberStemMode();return;}
   if(!state.key)return;
   saveLocal(sessionKey(),{a:state.a,b:state.b,rate:state.rate,pitch:state.pitch,loop:state.loop,cycleDefined:state.cycleDefined,markers:state.markers});
 }
@@ -117,7 +120,7 @@ function enforceLoop(){
 }
 function tick(){state.raf=0;updateTime();enforceLoop();if(!audio.paused)state.raf=requestAnimationFrame(tick);}
 audio.addEventListener('play',()=>{updatePlayUI();if(!state.raf)tick();});
-audio.addEventListener('pause',()=>{updatePlayUI();if(state.raf)cancelAnimationFrame(state.raf);state.raf=0;});
+audio.addEventListener('pause',()=>{updatePlayUI();if(state.raf)cancelAnimationFrame(state.raf);state.raf=0;if(stemMode?.active&&!state.loading)rememberStemMode();});
 audio.addEventListener('timeupdate',()=>{updateTime();enforceLoop();});
 audio.addEventListener('seeked',()=>{loopSeeking=false;updateTime();});
 audio.addEventListener('ended',()=>{if(state.loop&&state.duration){seek(state.a);ws.play().catch(()=>status('Pulsa reproducir para continuar.'));}else updatePlayUI();});
@@ -338,42 +341,65 @@ window.addEventListener('gestureend',e=>{
   if(pinchFrame){cancelAnimationFrame(pinchFrame);applyPinch();}
 },{capture:true,passive:false});
 
-// IndexedDB stores only files explicitly saved by the user.
-const DB='sololab-local-v1'; let dbPromise;
-function db(){
-  if(!('indexedDB' in window))return Promise.reject(new Error('Almacenamiento local no disponible.'));
-  if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>req.result.createObjectStore('tracks',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error('Base de datos bloqueada.'));});
-  return dbPromise;
-}
-async function getTracks(){const d=await db();return new Promise((resolve,reject)=>{const t=d.transaction('tracks','readonly');const r=t.objectStore('tracks').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
-async function getTrack(id){const d=await db();return new Promise((resolve,reject)=>{const r=d.transaction('tracks','readonly').objectStore('tracks').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
-async function dbWrite(kind,value){const d=await db();return new Promise((resolve,reject)=>{const t=d.transaction('tracks','readwrite');const s=t.objectStore('tracks');if(kind==='delete')s.delete(value);else s.put(value);t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error||new Error('Escritura interrumpida.'));});}
+// Existing IndexedDB library, upgraded without changing original tracks.
+const getTracks=()=>listRecords('tracks');
+const getTrack=id=>getRecord('tracks',id);
+const getSeparations=()=>listRecords('separations');
+function trackRecord(file,key,duration){return {id:key,blob:file,name:file.name,type:file.type,lastModified:file.lastModified||0,added:Date.now(),duration};}
+function trackFile(rec){return new File([rec.blob],rec.name,{type:rec.type,lastModified:rec.lastModified});}
 async function saveTrack(){
   if(!state.file)return;
   const id=state.key; const file=state.file;
   ui.saveBtn.disabled=true;
   try{
-    await dbWrite('put',{id,blob:file,name:file.name,type:file.type,lastModified:file.lastModified||0,added:Date.now(),duration:state.duration});
+    await putTrack(trackRecord(file,id,state.duration));
     if(id===state.key){state.saved=true;ui.saveBtn.title='Guardada en el dispositivo';status('Canción guardada en este dispositivo.');}
   }catch(e){status('No se pudo guardar: almacenamiento lleno o no disponible.');}
   finally{if(id===state.key)ui.saveBtn.disabled=false;}
 }
 function elem(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
 async function renderLibrary(){
-  ui.libraryList.replaceChildren(elem('p','muted','Cargando biblioteca…'));
+  ui.libraryList.replaceChildren(elem('p','muted','Cargando canciones…'));
+  ui.stemLibraryList.replaceChildren(elem('p','muted','Cargando separaciones…'));
   try{
-    const tracks=(await getTracks()).sort((a,b)=>b.added-a.added);
-    ui.libraryList.replaceChildren();
-    if(!tracks.length){ui.libraryList.append(elem('p','muted','Todavía no has guardado canciones.'));return;}
+    const [tracks,separations]=await Promise.all([getTracks(),getSeparations()]);
+    tracks.sort((a,b)=>b.added-a.added);separations.sort((a,b)=>b.added-a.added);
+    ui.libraryList.replaceChildren();ui.stemLibraryList.replaceChildren();
+    if(!tracks.length)ui.libraryList.append(elem('p','muted','Todavía no has guardado canciones.'));
     tracks.forEach(track=>{
       const row=elem('div','library-row');
       const open=elem('button','library-select');open.append(elem('span','',track.name.replace(/\.[^.]+$/,'')),elem('span','',bytes(track.blob.size)+' · '+format(track.duration)));
-      open.onclick=async()=>{ui.libraryDialog.close();const rec=await getTrack(track.id);if(rec)await loadFile(new File([rec.blob],rec.name,{type:rec.type,lastModified:rec.lastModified}),track.id,true);};
+      open.onclick=async()=>{ui.libraryDialog.close();const rec=await getTrack(track.id);if(rec)await loadFile(trackFile(rec),track.id,true);};
       const del=elem('button','delete-btn','×');del.setAttribute('aria-label','Eliminar '+track.name);
-      del.onclick=async()=>{if(!confirm('¿Eliminar la copia guardada en este dispositivo? Tu archivo original no cambia.'))return;try{await dbWrite('delete',track.id);if(state.key===track.id)state.saved=false;renderLibrary();}catch{status('No se pudo eliminar la copia.');}};
+      del.onclick=async()=>{
+        if(separations.some(x=>x.trackId===track.id)){alert('Esta canción tiene separaciones IA guardadas. Elimínalas primero si quieres borrar la copia original.');return;}
+        if(!confirm('¿Eliminar la copia guardada en este dispositivo? Tu archivo original no cambia.'))return;
+        try{await deleteTrack(track.id);if(state.key===track.id)state.saved=false;renderLibrary();}catch(e){alert(e?.message||'No se pudo eliminar la copia.');}
+      };
       row.append(open,del);ui.libraryList.append(row);
     });
-  }catch(e){ui.libraryList.replaceChildren(elem('p','muted','La biblioteca no está disponible en este navegador.'));}
+    if(!separations.length)ui.stemLibraryList.append(elem('p','muted','Las seis pistas aparecerán aquí después de separarlas.'));
+    separations.forEach(meta=>{
+      const row=elem('div','library-row');row.dataset.separationId=meta.id;
+      const open=elem('button','library-select');open.append(elem('span','',meta.name),elem('span','','IA · '+format(meta.a)+' – '+format(meta.b)+' · '+bytes(meta.audioBytes)));
+      open.onclick=()=>{ui.libraryDialog.close();restoreStoredSeparation(meta.id);};
+      const del=elem('button','delete-btn','×');del.setAttribute('aria-label','Eliminar separación '+meta.name+' '+format(meta.a));
+      del.onclick=async()=>{
+        if(!confirm('¿Eliminar las seis pistas de este fragmento guardado? La canción original se conserva.'))return;
+        try{
+          await deleteSeparatedProject(meta.id);
+          removeLocal(stemPrefsKey(meta.id));
+          if(readLocal(LAST_STEM,null)===meta.id)removeLocal(LAST_STEM);
+          if(stemMode?.id===meta.id){stemMode.saved=false;updateStemUI();}
+          renderLibrary();
+        }catch(e){alert(e?.message||'No se pudo eliminar la separación.');}
+      };
+      row.append(open,del);ui.stemLibraryList.append(row);
+    });
+  }catch(e){
+    ui.libraryList.replaceChildren(elem('p','muted',e?.message||'La biblioteca no está disponible.'));
+    ui.stemLibraryList.replaceChildren(elem('p','muted','No se pudo acceder a las separaciones.'));
+  }
 }
 function renderMarkers(){
   ui.markerCount.textContent=String(state.markers.length);ui.markers.replaceChildren();
@@ -402,14 +428,14 @@ async function loadFile(file,key=keyFor(file),saved=false,{practice=false}={}){
     await ws.loadBlob(file);
     if(id!==state.loadId)return;
     const d=ws.getDuration();if(!Number.isFinite(d)||d<=0)throw new Error('Duración no disponible');
-    state.duration=d;const old=practice?{rate:stemMode.original.rate,pitch:stemMode.original.pitch,loop:true,cycleDefined:true,a:0,b:d}:readLocal(sessionKey(),{});
+    state.duration=d;const old=practice?{rate:stemMode.original.rate,pitch:stemMode.original.pitch,loop:true,cycleDefined:true,a:0,b:d,...stemMode.prefs}:readLocal(sessionKey(),{});
     state.markers=Array.isArray(old.markers)?old.markers.filter(m=>m.a>=0&&m.b>m.a&&m.b<=d+.01):[];
     state.pitch=old.pitch!==false;setSwitch(ui.pitchToggle,state.pitch);
     state.rate=clamp(old.rate||100,25,150);setRate(state.rate,false);
     state.loop=old.loop===true;
     state.cycleDefined=old.cycleDefined??(state.loop||Number(old.a)>0||(old.b!=null&&Math.abs(old.b-Math.min(10,d))>.001));
     setBounds(clamp(old.a||0,0,d),clamp(old.b??Math.min(10,d),0,d),{persist:false});
-    setZoom(0);seek(0);enable(true);ui.fileMeta.textContent=bytes(file.size)+' · '+format(d)+(saved?' · Guardada':'');
+    if(practice){const t=clamp(Number(old.time)||0,0,d);setZoom(clamp(Number(old.zoom)||0,0,5),{anchorTime:t});seek(t);}else{setZoom(0);seek(0);}enable(true);ui.fileMeta.textContent=bytes(file.size)+' · '+format(d)+(saved?' · Guardada':'');
     ui.saveBtn.title=practice?'Exporta la mezcla en Pistas IA':saved?'Guardada en el dispositivo':'Guardar canción';
     renderMarkers();remember();status(practice?'Fragmento separado. Usa Solo, Mute y velocidad para practicar.':'Arrastra en la barra superior para crear el loop. Pellizca la onda para ampliar.');return true;
   }catch(e){
@@ -436,7 +462,7 @@ ui.loopToggle.onclick=()=>toggleLoop();
 ui.clearLoop.onclick=()=>{state.loop=false;state.cycleDefined=false;state.markerId=null;setBounds(0,Math.min(10,state.duration));renderMarkers();};
 ui.saveMarker.onclick=()=>{if(!state.duration)return;ui.markerName.value='Loop '+(state.markers.length+1);ui.markerPreview.textContent=format(state.a)+' — '+format(state.b);ui.markerDialog.showModal();ui.markerName.select();};
 ui.closeMarker.onclick=()=>ui.markerDialog.close();
-ui.markerForm.onsubmit=e=>{e.preventDefault();const name=ui.markerName.value.trim();if(!name)return;const m={id:crypto.randomUUID?.()||String(Date.now()),name,a:state.a,b:state.b,rate:state.rate,pitch:state.pitch};state.markers.push(m);state.markerId=m.id;remember();renderMarkers();ui.markerDialog.close();status(stemMode?'Loop guardado en este fragmento temporal.':'Loop guardado.');};
+ui.markerForm.onsubmit=e=>{e.preventDefault();const name=ui.markerName.value.trim();if(!name)return;const m={id:crypto.randomUUID?.()||String(Date.now()),name,a:state.a,b:state.b,rate:state.rate,pitch:state.pitch};state.markers.push(m);state.markerId=m.id;remember();renderMarkers();ui.markerDialog.close();status(stemMode&&!stemMode.saved?'Loop guardado en memoria. Guarda la separación para conservarlo.':'Loop guardado.');};
 ui.backToA.onclick=()=>seek(state.a);
 ui.back5.onclick=()=>seek(audio.currentTime-5);
 ui.forward5.onclick=()=>seek(audio.currentTime+5);
@@ -468,7 +494,7 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='ArrowRight'){e.preventDefault();seek(audio.currentTime+1);}
 },{capture:true});
 if('serviceWorker' in navigator){
-  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{ui.offlineStatus.textContent='V1.03 · Offline listo';}).catch(()=>{ui.offlineStatus.textContent='V1.03 · Sin caché';});
+  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{ui.offlineStatus.textContent='V1.04 · Offline listo';}).catch(()=>{ui.offlineStatus.textContent='V1.04 · Sin caché';});
 }
 // No audio upload: the optional separation worker only fetches static runtime and model files.
 
@@ -511,6 +537,9 @@ function updateStemUI(){
   if(stemMode){
     ui.stemRange.textContent='Original: '+format(stemMode.a)+' – '+format(stemMode.b);
     ui.stemResults.querySelectorAll('button,input').forEach(el=>el.disabled=state.loading);
+    ui.stemSave.disabled=state.loading||stemMode.saving||stemMode.saved||!stemMode.active;
+    ui.stemSave.textContent=stemMode.saved?'Guardada ✓':stemMode.saving?'Guardando…':'Guardar separación';
+    ui.stemSaveStatus.textContent=stemMode.saved?'6 pistas guardadas en este dispositivo · '+bytes(stemMode.audioBytes):stemMode.saving?'Guardando audio localmente…':'Guarda las seis pistas para abrirlas otra vez sin IA.';
   }
 }
 function progressStem(text,value=null){
@@ -518,7 +547,103 @@ function progressStem(text,value=null){
   if(Number.isFinite(value))ui.stemProgressBar.value=clamp(value,0,1);
   else ui.stemProgressBar.removeAttribute('value');
 }
+const STEM_MODEL='htdemucs_6s@49df9b6';
+const defaultStemSettings=()=>STEMS.map(name=>({gain:1,mute:false,solo:name==='guitar'}));
+const separationId=(key,a,b)=>JSON.stringify([STEM_MODEL,key,Math.round(a*SAMPLE_RATE),Math.round(b*SAMPLE_RATE)]);
+const stemPrefsKey=id=>'sololab:stem-prefs:'+id;
+const stemBytes=stems=>stems.flat().reduce((total,ch)=>total+ch.byteLength,0);
+function removeLocal(key){try{localStorage.removeItem(key);}catch{}}
+function normalizedSettings(settings){
+  if(!Array.isArray(settings)||settings.length!==STEMS.length)return defaultStemSettings();
+  return settings.map(s=>({gain:clamp(Number.isFinite(s?.gain)?s.gain:1,0,1),solo:s?.solo===true,mute:s?.mute===true}));
+}
+function rememberStemMode(){
+  const mode=stemMode;if(!mode?.active||!state.duration||state.loading)return;
+  mode.prefs={a:state.a,b:state.b,rate:state.rate,pitch:state.pitch,loop:state.loop,cycleDefined:state.cycleDefined,markers:state.markers,zoom:zoomLevel,time:audio.currentTime,settings:mode.settings.map(s=>({...s})),updated:Date.now()};
+  saveLocal(stemPrefsKey(mode.id),mode.prefs);
+  if(mode.saved){
+    saveLocal(LAST_STEM,mode.id);
+    clearTimeout(mode.prefTimer);
+    // Small metadata only; PCM is written once. LocalStorage is the immediate
+    // copy in case the app closes before the IndexedDB transaction commits.
+    mode.prefTimer=setTimeout(()=>{saveProjectPrefs(mode.id,mode.prefs).catch(()=>{});},180);
+  }
+}
+async function readStoredMode(id){
+  const meta=await getRecord('separations',id);if(!meta)return null;
+  const [raw,track]=await Promise.all([getRecord('stemAudio',id),getTrack(meta.trackId)]);
+  const stems=raw?.stems;
+  if(meta.model!==STEM_MODEL||meta.sampleRate!==SAMPLE_RATE||!track||
+    !Number.isSafeInteger(meta.length)||meta.length<1||
+    !Array.isArray(stems)||stems.length!==STEMS.length||
+    stems.some(pair=>!Array.isArray(pair)||pair.length!==2||pair.some(ch=>!(ch instanceof Float32Array)||ch.length!==meta.length))){
+    throw Error('La separación guardada está incompleta.');
+  }
+  const local=readLocal(stemPrefsKey(id),null);
+  const prefs=local&&(local.updated||0)>=(meta.prefs?.updated||0)?local:(meta.prefs||{});
+  return {id,original:{file:trackFile(track),key:track.id,saved:true,duration:track.duration,...meta.original},
+    a:meta.a,b:meta.b,stems,settings:normalizedSettings(prefs.settings),prefs,saved:true,saving:false,active:false,audioBytes:meta.audioBytes};
+}
+async function saveStoredMode(mode=stemMode){
+  if(!mode||mode.saved||mode.saving||!mode.active)return;
+  rememberStemMode();mode.saving=true;updateStemUI();
+  try{
+    const o=mode.original;
+    if(!o.key||!o.file)throw Error('No se encontró el archivo original.');
+    const meta={id:mode.id,model:STEM_MODEL,sampleRate:SAMPLE_RATE,trackId:o.key,name:title(o.file),a:mode.a,b:mode.b,length:mode.stems[0][0].length,audioBytes:mode.audioBytes,added:Date.now(),
+      original:{time:o.time,zoom:o.zoom,rate:o.rate,pitch:o.pitch},prefs:mode.prefs};
+    await saveSeparatedProject(meta,mode.stems,trackRecord(o.file,o.key,o.duration));
+    mode.saved=true;o.saved=true;
+    if(state.key===o.key){state.saved=true;ui.saveBtn.title='Guardada en el dispositivo';}
+    if(stemMode===mode){saveLocal(LAST_STEM,mode.id);rememberStemMode();ui.stemMessage.hidden=true;status('Separación guardada: puedes cerrar SoloLab y volver a abrirla.');}
+  }catch(e){
+    if(stemMode===mode){
+      ui.stemMessage.textContent='No se pudo guardar la separación. Revisa el espacio disponible y pulsa Guardar separación para reintentar.';
+      ui.stemMessage.hidden=false;status('La separación sigue en memoria; todavía no está guardada.');
+    }
+  }finally{mode.saving=false;if(stemMode===mode)updateStemUI();}
+}
+async function openStemMode(mode){
+  stemMode=mode;mode.active=false;ui.stemMessage.hidden=true;
+  renderStemRows();updateStemUI();
+  try{
+    const file=practiceMixFile(mode);
+    const ok=await loadFile(file,null,false,{practice:true});
+    if(stemMode!==mode)return false;
+    if(!ok)throw Error('No se pudo cargar la mezcla.');
+    mode.active=true;ui.filename.textContent=title(mode.original.file)+' · Pistas IA';
+    ui.fileMeta.textContent=format(state.duration)+' · Fragmento local';
+    updateStemUI();rememberStemMode();
+    if(mode.saved)status('Separación recuperada del dispositivo. No se volvió a ejecutar la IA.');
+    else await saveStoredMode(mode);
+    return true;
+  }catch(e){
+    if(stemMode!==mode)return false;
+    ui.stemMessage.textContent='No se pudo cargar la mezcla. Vuelve al original para intentarlo nuevamente.';ui.stemMessage.hidden=false;
+    return false;
+  }
+}
+async function restoreStoredSeparation(id,{startup=false}={}){
+  if(!startup&&stemJob){stemJob.worker?.terminate();stemJob=null;updateStemUI();}
+  const seq=++stemRestoreSeq,loadId=state.loadId;
+  status('Recuperando separación guardada…');
+  try{
+    const mode=await readStoredMode(id);
+    if(seq!==stemRestoreSeq||loadId!==state.loadId||stemJob)return;
+    if(!mode)throw Error('No se encontró la separación guardada.');
+    clearStemState();
+    await openStemMode(mode);
+  }catch(e){
+    if(seq!==stemRestoreSeq||loadId!==state.loadId)return;
+    if(startup)removeLocal(LAST_STEM);
+    status(e?.message||'No se pudo recuperar la separación.');
+  }
+}
+ui.stemSave.onclick=()=>saveStoredMode();
 function clearStemState(){
+  stemRestoreSeq++;
+  if(stemMode?.active&&!state.loading)rememberStemMode();
+  removeLocal(LAST_STEM);
   if(stemJob){stemJob.worker?.terminate();stemJob=null;}
   stemMode=null;
   ui.stemRows.replaceChildren();
@@ -536,14 +661,23 @@ async function startSeparation(){
   const b=state.cycleDefined?state.b:Math.min(a+20,state.duration);
   if(b-a>LIMIT+.001){ui.stemMessage.textContent='Selecciona un loop de hasta 30 segundos.';ui.stemMessage.hidden=false;return;}
   if(b-a<.1){ui.stemMessage.textContent='Selecciona al menos 0,1 segundos.';ui.stemMessage.hidden=false;return;}
-  if(!window.Worker||!window.OfflineAudioContext||!window.WebAssembly){ui.stemMessage.textContent='Este navegador no admite la separación local.';ui.stemMessage.hidden=false;return;}
   ws.pause();remember();
-  const original={file:state.file,key:state.key,saved:state.saved,time:audio.currentTime,zoom:zoomLevel,rate:state.rate,pitch:state.pitch};
+  const original={file:state.file,key:state.key,saved:state.saved,time:audio.currentTime,zoom:zoomLevel,rate:state.rate,pitch:state.pitch,duration:state.duration};
+  const id=separationId(original.key,a,b);
   const job={original,a,b,worker:null,loadId:state.loadId};
   stemJob=job;ui.stemMessage.hidden=true;updateStemUI();progressStem('Preparando audio a 44.1 kHz…');
   const current=()=>stemJob===job&&state.loadId===job.loadId;
   const fail=msg=>{if(!current())return;job.worker?.terminate();stemJob=null;updateStemUI();ui.stemMessage.textContent='No se pudo separar: '+msg;ui.stemMessage.hidden=false;};
   try{
+    progressStem('Buscando una separación guardada…');
+    const cached=await readStoredMode(id).catch(()=>null);
+    if(!current())return;
+    if(cached){
+      stemJob=null;cached.original={...original,saved:true};
+      await openStemMode(cached);return;
+    }
+    if(!window.Worker||!window.OfflineAudioContext||!window.WebAssembly){fail('Este navegador no admite la separación local.');return;}
+    progressStem('Preparando audio a 44.1 kHz…');
     // Decode at the model's native sample rate, preserve stereo and include context at both edges.
     const decoder=new OfflineAudioContext(2,1,SAMPLE_RATE);
     const decoded=await decoder.decodeAudioData(await original.file.arrayBuffer());
@@ -553,7 +687,7 @@ async function startSeparation(){
     const pad=Math.round(1.5*SAMPLE_RATE),p0=Math.max(0,start-pad),p1=Math.min(decoded.length,end+pad);
     const left=decoded.getChannelData(0).slice(p0,p1);
     const right=decoded.getChannelData(decoded.numberOfChannels>1?1:0).slice(p0,p1);
-    const worker=new Worker('./stems-worker.mjs?v=1.03',{type:'module'});
+    const worker=new Worker('./stems-worker.mjs?v=1.04',{type:'module'});
     job.worker=worker;
     worker.onerror=e=>{e.preventDefault();fail(e.message||'El motor no pudo iniciarse. Revisa la conexión y la memoria disponible.');};
     worker.onmessageerror=()=>fail('No se pudo recibir el resultado.');
@@ -566,20 +700,8 @@ async function startSeparation(){
       const stems=data.stems;
       if(!Array.isArray(stems)||stems.length!==STEMS.length||stems.some(pair=>!Array.isArray(pair)||pair.length!==2||pair.some(ch=>!(ch instanceof Float32Array)||ch.length!==end-start))){fail('El resultado no tiene las seis pistas esperadas.');return;}
       worker.terminate();stemJob=null;
-      stemMode={original,a,b,stems,settings:STEMS.map(name=>({gain:1,mute:false,solo:name==='guitar'}))};
-      const mode=stemMode;
-      renderStemRows();updateStemUI();
-      try{
-        const file=practiceMixFile(mode);
-        const ok=await loadFile(file,null,false,{practice:true});
-        if(stemMode!==mode)return;
-        if(!ok)throw Error('No se pudo cargar la mezcla.');
-        ui.filename.textContent=title(original.file)+' · Pistas IA';ui.fileMeta.textContent=format(state.duration)+' · Fragmento local';
-        updateStemUI();
-      }catch(e){
-        if(stemMode!==mode)return;
-        ui.stemMessage.textContent='No se pudo cargar la mezcla. Vuelve al original para intentarlo nuevamente.';ui.stemMessage.hidden=false;
-      }
+      const mode={id,original,a,b,stems,settings:defaultStemSettings(),prefs:{},saved:false,saving:false,active:false,audioBytes:stemBytes(stems)};
+      await openStemMode(mode);
     };
     worker.postMessage({left,right,trimStart:start-p0,trimLength:end-start},[left.buffer,right.buffer]);
     progressStem('Iniciando separación…');
@@ -613,6 +735,7 @@ function renderStemRows(){
 }
 async function refreshStemMix(){
   const mode=stemMode;if(!mode||state.loading||!state.duration)return;
+  rememberStemMode();
   const id=++state.loadId, time=audio.currentTime, wasPlaying=!audio.paused, lv=zoomLevel;
   state.loading=true;ws.pause();enable(false);status('Actualizando mezcla…');
   try{
@@ -624,12 +747,13 @@ async function refreshStemMix(){
     status('Mezcla actualizada.');
     if(wasPlaying){preparePlay();try{await ws.play();}catch{status('Mezcla lista. Pulsa Play para continuar.');}}
   }catch(e){if(id===state.loadId){status('No se pudo actualizar la mezcla. Vuelve al original.');}}
-  finally{if(id===state.loadId){state.loading=false;enable(true);}}
+  finally{if(id===state.loadId){state.loading=false;enable(true);rememberStemMode();}}
 }
 ui.stemAll.onclick=()=>{if(!stemMode||state.loading)return;stemMode.settings.forEach(s=>{s.solo=false;s.mute=false;s.gain=1;});renderStemRows();refreshStemMix();};
 ui.stemGuitar.onclick=()=>{if(!stemMode||state.loading)return;stemMode.settings.forEach((s,i)=>{s.solo=STEMS[i]==='guitar';s.mute=false;s.gain=1;});renderStemRows();refreshStemMix();};
 ui.stemBack.onclick=async()=>{
   if(!stemMode||state.loading)return;
+  rememberStemMode();
   const o=stemMode.original;
   const ok=await loadFile(o.file,o.key,o.saved);
   if(ok){setZoom(o.zoom,{anchorTime:o.time});seek(o.time);status('Canción original restaurada.');}
@@ -640,3 +764,7 @@ ui.stemExport.onclick=()=>{
   const a=document.createElement('a');a.href=url;a.download=file.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 };
 updateStemUI();
+window.addEventListener('pagehide',()=>{if(stemMode?.active&&!state.loading)rememberStemMode();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&stemMode?.active&&!state.loading)rememberStemMode();});
+const previousSeparation=readLocal(LAST_STEM,null);
+if(typeof previousSeparation==='string'&&previousSeparation)restoreStoredSeparation(previousSeparation,{startup:true});
