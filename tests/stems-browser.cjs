@@ -54,7 +54,7 @@ const assert=require('node:assert/strict');
  assert.equal(await page.locator('#loopToggle').getAttribute('aria-checked'),'true');
  assert.equal(await page.locator('.stem-row').count(),6);
  await page.waitForFunction(()=>document.querySelector('#stemSave').textContent.includes('Guardada'),{},{timeout:30000});
- assert.equal(await page.locator('[data-stem="guitar"] button').first().getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('[data-stem="guitar"] .stem-toggle:not(.mute)').first().getAttribute('aria-pressed'),'true');
  await page.locator('#stemAll').click();await page.waitForFunction(()=>!document.querySelector('#play').disabled);
  assert.equal(await page.locator('.stem-toggle[aria-pressed=true]').count(),0);
  await page.locator('#play').click();await page.waitForTimeout(350);

@@ -1,4 +1,4 @@
-# SoloLab V1.04
+# SoloLab V1.05
 PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentizar conservando la afinación. Diseño para iPhone, también usable desde escritorio.
 
 ## Instalación
@@ -57,3 +57,10 @@ WaveSurfer.js 7.12.12, incluidas las regiones, vendorizado localmente bajo BSD 3
 - Al reabrir SoloLab, recupera la última separación guardada; en Biblioteca → Separaciones IA se pueden abrir las anteriores, incluso sin internet o modelo. Separar otra vez exactamente el mismo intervalo del mismo archivo recupera la copia existente.
 - Se conservan Solo/Mute, volumen, velocidad, afinación, loop, marcadores y zoom. Los proyectos separados y los archivos originales se gestionan de forma independiente; una canción con separaciones no puede eliminarse de la biblioteca hasta eliminar sus separaciones asociadas.
 - La grabación original se conserva y los resultados de IA no se suben a la nube. Un fragmento de 30 segundos ocupa aproximadamente 61 MiB para las seis pistas PCM estéreo, además de la copia original si no estaba guardada. Espera a ver «Guardada ✓» antes de cerrar; los datos pueden desaparecer si se borran los datos del sitio o el navegador elimina almacenamiento. Para copias independientes, conserva tus archivos originales y usa Exportar mezcla.
+
+
+### V1.05 · EQ paramétrico de guitarra
+- Abre EQ junto al nombre Guitarra. Toca la gráfica para añadir hasta 12 bandas de campana y arrástralas para variar frecuencia (20 Hz–20 kHz) y ganancia (±18 dB); Q ajustable de 0.1 a 18. HP y LP independientes de 12 dB/oct, Bypass, Reset y borrado de banda. La curva usa la respuesta real de los filtros Web Audio.
+- Las seis pistas se enrutan por canales estéreo independientes con ganancia y Solo/Mute en tiempo real. En navegadores compatibles se usa un WAV discreto de 12 canales con un único reloj; Safari/iOS usa seis WAV estéreo sincronizados. La pista original se reproduce sin EQ. Mover los nodos o cambiar volumen, Solo/Mute no recarga ni detiene el audio, tampoco a velocidad reducida. La onda muestra una referencia fija de la mezcla sin EQ, así no salta al editar. En mezclas con realces fuertes, reduce el volumen de guitarra si se produce saturación.
+- Los ajustes del EQ se guardan con el proyecto de separación sin modificar sus muestras originales; exportar mezcla renderiza el EQ y evita clipping de exportación. Los archivos de la versión anterior se abren con EQ plano.
+- Pruebas: iniciar `python tests/serve-fixture.py` en el directorio del proyecto, ejecutar `node tests/eq-browser.cjs` con Playwright y CHROMIUM_EXECUTABLE si corresponde. La prueba usa tonos de calibración generados localmente, mide el recorte real del EQ y la invariancia del acompañamiento, volumen, mute y solo en vivo, verifica continuidad a 80% y recuperación offline. El camino Safari se ejercita con detección iPhone simulada en Chromium (no constituye una prueba de WebKit ni de un iPhone físico).

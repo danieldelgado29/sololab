@@ -63,3 +63,52 @@ export function encodeWave(left,right,peak=1){
   }
   return new Blob([b],{type:'audio/wav'});
 }
+
+// Two independently processed stereo buses, with a common headroom factor.
+// The guitar remains sample-aligned with the other instruments.
+export function splitMix(stems,settings){
+  const guitarIndex=STEMS.indexOf('guitar'), n=stems[0][0].length;
+  const guitar=[new Float32Array(n),new Float32Array(n)], backing=[new Float32Array(n),new Float32Array(n)];
+  const solo=settings.some(s=>s.solo);
+  for(let k=0;k<stems.length;k++){
+    const s=settings[k];if(s.mute||(solo&&!s.solo)||!s.gain)continue;
+    const dest=k===guitarIndex?guitar:backing;
+    for(let c=0;c<2;c++)for(let i=0;i<n;i++)dest[c][i]+=stems[k][c][i]*s.gain;
+  }
+  let peak=1;
+  const mix=guitar.map((ch,c)=>ch.map((x,i)=>x+backing[c][i]));
+  for(let c=0;c<2;c++)for(let i=0;i<n;i++)peak=Math.max(peak,Math.abs(mix[c][i]),Math.abs(guitar[c][i]),Math.abs(backing[c][i]));
+  return {guitar,backing,mix,peak};
+}
+
+export function waveformPeaks(mix,peak){
+  // Preserve the signed maximum of each four-sample window.
+  return mix.map(ch=>{const a=new Float32Array(Math.ceil(ch.length/4));for(let i=0;i<a.length;i++){let x=0;for(let j=i*4;j<Math.min(ch.length,i*4+4);j++)if(Math.abs(ch[j])>Math.abs(x))x=ch[j];a[i]=x/peak;}return a;});
+}
+
+// Conservative constant headroom for any live combination of stem gains.
+// Fixed normalization avoids pumping or volume jumps when muting a different stem.
+export function prepareLiveStems(stems){
+  const n=stems[0][0].length,mix=[new Float32Array(n),new Float32Array(n)];let peak=1;
+  for(let c=0;c<2;c++)for(let i=0;i<n;i++){
+    let sum=0,abs=0;for(const stem of stems){const x=stem[c][i];sum+=x;abs+=Math.abs(x);}
+    mix[c][i]=sum;peak=Math.max(peak,abs);
+  }
+  return {mix,peak};
+}
+// Discrete multichannel WAVEFORMATEXTENSIBLE. Twelve channels are six stereo
+// pairs in STEMS order; no speaker positions are assigned. No downmix is used.
+export function encodeStemChannels(stems,peak){
+  const channels=stems.flat(),count=channels.length,n=channels[0].length,stride=count*2;
+  const b=new ArrayBuffer(68+n*stride),v=new DataView(b);
+  const ascii=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+  const u=(o,x)=>v.setUint32(o,x,true),s=(o,x)=>v.setUint16(o,x,true);
+  ascii(0,'RIFF');u(4,b.byteLength-8);ascii(8,'WAVE');ascii(12,'fmt ');u(16,40);
+  s(20,65534);s(22,count);u(24,SAMPLE_RATE);u(28,SAMPLE_RATE*stride);s(32,stride);s(34,16);s(36,22);s(38,16);u(40,0);
+  u(44,1);s(48,0);s(50,16);[128,0,0,170,0,56,155,113].forEach((x,i)=>v.setUint8(52+i,x));
+  ascii(60,'data');u(64,n*stride);
+  for(let i=0;i<n;i++)for(let k=0;k<count;k++){
+    const x=Math.max(-1,Math.min(1,channels[k][i]/peak));v.setInt16(68+stride*i+2*k,Math.round(x*(x<0?32768:32767)),true);
+  }
+  return new Blob([b],{type:'audio/wav'});
+}
