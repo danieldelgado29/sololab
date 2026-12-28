@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=1.06">
+  <link rel="stylesheet" href="./style.css?v=1.07">
   <title>SoloLab</title>
 </head>
 <body>
@@ -125,11 +125,11 @@
       <div class="section-row"><h2>Mis loops</h2><span id="markerCount" class="small-label">0</span></div>
       <div id="markers" class="markers"><p class="muted">Guarda las frases que quieras practicar.</p></div>
     </section>
-    <footer><span id="status" role="status" aria-live="polite">Importa tu música desde Archivos.</span><span id="offlineStatus">V1.06</span></footer>
+    <footer><span id="status" role="status" aria-live="polite">Importa tu música desde Archivos.</span><span id="offlineStatus">V1.07</span></footer>
   </main>
   <div id="dropOverlay" hidden aria-hidden="true"><div><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg><strong>Suelta el audio aquí</strong><span>Se abrirá directamente en SoloLab</span></div></div>
   <dialog id="libraryDialog" class="sheet"><div class="sheet-head"><h2>Biblioteca</h2><button class="close-btn" id="closeLibrary" aria-label="Cerrar biblioteca">×</button></div><p class="muted">Guardada solamente en este dispositivo.</p><h3 class="library-heading">Separaciones IA</h3><div id="stemLibraryList"></div><h3 class="library-heading">Canciones</h3><div id="libraryList"></div><button id="importLibrary" class="wide-btn">Importar archivo</button></dialog>
   <dialog id="markerDialog" class="sheet"><form id="markerForm"><div class="sheet-head"><h2>Guardar loop</h2><button class="close-btn" type="button" id="closeMarker" aria-label="Cancelar">×</button></div><label for="markerName">Nombre</label><input id="markerName" maxlength="60" required placeholder="Ej. Solo 1"><div id="markerPreview" class="muted"></div><button type="submit" class="wide-btn">Guardar</button></form></dialog>
-  <script type="module" src="./app.js?v=1.06"></script>
+  <script type="module" src="./app.js?v=1.07"></script>
 </body>
 </html>

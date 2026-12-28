@@ -1,4 +1,4 @@
-# SoloLab V1.06
+# SoloLab V1.07
 PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentizar conservando la afinación. Diseño para iPhone, también usable desde escritorio.
 
 ## Instalación
@@ -70,3 +70,10 @@ WaveSurfer.js 7.12.12, incluidas las regiones, vendorizado localmente bajo BSD 3
 - El EQ es un panel flotante no modal: abrir/cerrar no desplaza la página ni redimensiona la onda.
 - La curva se calcula con la función de transferencia digital de los biquads, sin crear un segundo contexto de audio ni filtros para dibujar. Se repinta solo cuando cambia la curva, la selección o el tamaño, como máximo una vez por frame.
 - Los cambios de EQ siguen llegando al motor en tiempo real; solo se actualizan los parámetros modificados, y se agrupan las escrituras de preferencias durante el arrastre. Se conserva la mezcla, los loops y las separaciones ya guardadas.
+
+
+### V1.07 · Loop no destructivo y motor iPhone/iPad
+- Arrastrar un loop completo o cualquiera de sus bordes conserva el cursor, tanto en pausa como durante la reproducción. El nuevo final se aplica al cruzarlo; si queda detrás del cursor, la pista continúa al final del fragmento y luego vuelve a A. La selección nunca fuerza por sí misma un salto al inicio.
+- En iPhone/iPad con AudioWorklet, las seis pistas PCM se leen desde un solo reloj de audio, con seis salidas estéreo sincronizadas, ganancia/Solo/Mute y EQ de guitarra en tiempo real. Los límites del loop se aplican muestra a muestra en el hilo de audio, no mediante seis búsquedas de archivos. El motor de escritorio permanece intacto. Para dispositivos sin AudioWorklet se conserva la ruta de compatibilidad anterior.
+- La corrección de afinación móvil usa solapamiento con alineación de forma de onda (WSOLA) común a las doce señales; al 100% usa PCM directo, sin estiramiento. El contexto inicia la salida en el gesto de Play; no al abrir el EQ. Los archivos originales y las separaciones Float32 de la biblioteca no se modifican.
+- Pruebas con señales de calibración: `tests/cycle-live.cjs` (redimensionamiento durante reproducción), `tests/eq-browser.cjs` (Chromium, incluidas rutas móviles con AudioWorklet, EQ al 80%, vueltas del loop al 100%, continuidad del render y recuperación offline), y `tests/mobile-engine-webkit.cjs` (WebKit WPE, motor real y EQ al 100% y 50%). WebKit Linux no equivale a un iPhone físico.
