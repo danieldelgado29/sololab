@@ -1,4 +1,4 @@
-# SoloLab V1.00
+# SoloLab V1.01
 PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentizar conservando la afinación. Diseño para iPhone, también usable desde escritorio.
 
 ## Instalación
@@ -10,9 +10,9 @@ PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentiz
 - No se suben archivos de audio, ni se descargan canciones de servicios externos.
 
 ## Controles
-- Pulsa sobre la forma de onda para buscar; arrastra un área para seleccionar un loop; arrastra los bordes para ajustar.
+- Pulsa sobre la forma de onda o la regla de tiempo para buscar. Arrastra sobre la barra de ciclo superior para seleccionar un loop; arrastra los bordes para ajustar y el centro para mover todo el fragmento. Pellizca la forma de onda con dos dedos para ampliar o reducir, y desliza horizontalmente cuando está ampliada. La barra y regla siguen la ventana visible de la forma de onda.
 - Fija A/B con sus botones en la posición de reproducción; edita las marcas temporales manualmente o usa los botones de ajuste de ±50 ms.
-- Repite con el interruptor Loop A–B. Velocidad de 25% a 150%, afinación conservada mediante el motor de reproducción del navegador.
+- Repite con el interruptor Loop A–B. Cambiar la velocidad modifica la duración de reproducción del loop sin cambiar sus puntos A/B en la grabación. Velocidad de 25% a 150%, afinación conservada mediante el motor de reproducción del navegador.
 - Guarda loops por archivo. La biblioteca local usa IndexedDB; los ajustes y los loops usan localStorage.
 - Teclado (fuera de campos): espacio reproducir/pausar; A/B fijar puntos; L loop; flechas buscar ±1 segundo.
 
