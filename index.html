@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" href="./icons/icon-192.png">
-  <link rel="stylesheet" href="./style.css?v=1.02">
+  <link rel="stylesheet" href="./style.css?v=1.03">
   <title>SoloLab</title>
 </head>
 <body>
@@ -46,7 +46,7 @@
       </div>
       <div id="waveFrame" class="wave-frame">
         <div id="waveform"></div>
-        <div class="empty-wave" id="emptyWave"><svg viewBox="0 0 120 28" aria-hidden="true"><path d="M2 14h8l4-9 6 18 6-14 5 10 7-17 7 25 7-19 7 11 7-8 6 5 5-12 6 21 6-17 5 8 8-4h10"/></svg><span>Selecciona un archivo</span></div>
+        <div class="empty-wave" id="emptyWave"><svg viewBox="0 0 120 28" aria-hidden="true"><path d="M2 14h8l4-9 6 18 6-14 5 10 7-17 7 25 7-19 7 11 7-8 6 5 5-12 6 21 6-17 5 8 8-4h10"/></svg><span>Abre o arrastra un archivo</span></div>
         <div id="loading" class="wave-loading" hidden><span class="spinner"></span><span id="loadingText">Analizando audio…</span></div>
       </div>
       <div class="wave-footer">
@@ -88,14 +88,34 @@
       <div class="presets"><button data-rate="25" disabled>25%</button><button data-rate="50" disabled>50%</button><button data-rate="75" disabled>75%</button><button data-rate="100" class="active" disabled>100%</button></div>
       <div class="section-row pitch-row"><span><span class="pitch-indicator">●</span> Mantener afinación</span><button id="pitchToggle" class="switch" role="switch" aria-checked="true" aria-label="Mantener afinación" disabled><span></span></button></div>
     </section>
+    <section class="panel stems-panel" aria-label="Separación de pistas">
+      <div class="section-row"><h2><svg viewBox="0 0 24 24"><path d="M4 8v8m4-12v16m4-10v4m4-7v10m4-13v16"/></svg> Pistas IA</h2><span class="small-label beta-label">Beta</span></div>
+      <div id="stemIntro">
+        <p id="stemScope" class="muted stem-scope">Hasta 20 s desde el cursor.</p>
+        <button id="separateBtn" class="wide-btn stem-action" disabled>Separar fragmento</button>
+        <p class="muted stem-note">6 pistas · Hasta 30 s · Primera descarga 136 MB + motor. Procesamiento local.</p>
+      </div>
+      <div id="stemProgress" hidden>
+        <div class="section-row"><span id="stemStatus" class="muted" role="status">Preparando…</span><button id="cancelStem" class="text-btn" disabled>Cancelar</button></div>
+        <progress id="stemProgressBar" max="1" aria-label="Avance de separación"></progress>
+      </div>
+      <div id="stemResults" hidden>
+        <div id="stemRange" class="muted stem-scope"></div><p class="muted stem-note">Fragmento temporal · Exporta la mezcla para conservarla.</p>
+        <div class="stem-presets"><button id="stemGuitar" class="small-btn">Solo guitarra</button><button id="stemAll" class="small-btn">Todo</button></div>
+        <div id="stemRows"></div>
+        <div class="stem-presets"><button id="stemBack" class="small-btn">Volver al original</button><button id="stemExport" class="small-btn">Exportar mezcla</button></div>
+      </div>
+      <p id="stemMessage" class="stem-message" role="status" hidden></p>
+    </section>
     <section class="panel markers-panel" aria-label="Loops guardados">
       <div class="section-row"><h2>Mis loops</h2><span id="markerCount" class="small-label">0</span></div>
       <div id="markers" class="markers"><p class="muted">Guarda las frases que quieras practicar.</p></div>
     </section>
-    <footer><span id="status" role="status" aria-live="polite">Importa tu música desde Archivos.</span><span id="offlineStatus">V1.02</span></footer>
+    <footer><span id="status" role="status" aria-live="polite">Importa tu música desde Archivos.</span><span id="offlineStatus">V1.03</span></footer>
   </main>
+  <div id="dropOverlay" hidden aria-hidden="true"><div><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></svg><strong>Suelta el audio aquí</strong><span>Se abrirá directamente en SoloLab</span></div></div>
   <dialog id="libraryDialog" class="sheet"><div class="sheet-head"><h2>Biblioteca</h2><button class="close-btn" id="closeLibrary" aria-label="Cerrar biblioteca">×</button></div><p class="muted">Guardada solamente en este dispositivo.</p><div id="libraryList"></div><button id="importLibrary" class="wide-btn">Importar archivo</button></dialog>
   <dialog id="markerDialog" class="sheet"><form id="markerForm"><div class="sheet-head"><h2>Guardar loop</h2><button class="close-btn" type="button" id="closeMarker" aria-label="Cancelar">×</button></div><label for="markerName">Nombre</label><input id="markerName" maxlength="60" required placeholder="Ej. Solo 1"><div id="markerPreview" class="muted"></div><button type="submit" class="wide-btn">Guardar</button></form></dialog>
-  <script type="module" src="./app.js?v=1.02"></script>
+  <script type="module" src="./app.js?v=1.03"></script>
 </body>
 </html>

@@ -26,3 +26,21 @@
 @media(max-width:380px){.cycle-lane{height:32px}.cycle-ruler{height:18px}.ruler-tick span{font-size:9px}.loop-duration{font-size:10px}}
 
 .speed-value{position:relative;align-items:center;border-radius:8px;padding:2px 3px}.speed-value small{align-self:baseline}.speed-chevron{font-size:15px;align-self:center;color:var(--muted);letter-spacing:0;margin-left:2px}.speed-value select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.speed-value:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Continuous stereo waveform, retaining SoloLab's amber palette. */
+.wave-frame{background:#171a1e;height:128px}
+#waveform{height:128px}
+#waveform ::part(canvases){opacity:.98}
+#waveform ::part(channel){border-bottom:1px solid #ffffff0b}
+#dropOverlay{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#111315d9;pointer-events:none}
+#dropOverlay>div{width:min(420px,82vw);min-height:210px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border:2px dashed var(--accent);border-radius:24px;background:#24252a;box-shadow:0 16px 52px #0008}
+#dropOverlay svg{height:42px;width:42px;color:var(--accent)}#dropOverlay strong{font-size:21px}#dropOverlay span{font-size:13px;color:var(--muted)}
+.stems-panel{padding:12px 14px}.beta-label{font-size:10px;color:var(--muted)}
+.stem-scope{margin:10px 0 8px;line-height:1.4}.stem-note{margin:9px 0 0;line-height:1.5;font-size:11px}
+.stem-action{margin:0!important;width:100%}.stem-message{font-size:12px;line-height:1.4;color:var(--strong);margin:10px 0 0}
+#stemProgress{margin-top:10px}#stemProgressBar{width:100%;height:7px;accent-color:var(--accent);margin-top:5px}
+.stem-presets{display:flex;gap:7px;margin:9px 0}.stem-presets .small-btn{flex:1;font-size:12px;font-weight:650;white-space:nowrap}
+.stem-row{display:grid;grid-template-columns:minmax(59px,1fr) 32px 32px minmax(55px,2fr) 32px;align-items:center;gap:6px;padding:6px 0;border-bottom:1px solid var(--border)}
+.stem-row[data-stem=guitar] .stem-name{color:var(--strong);font-weight:750}
+.stem-name{font-size:12px;font-weight:650}.stem-toggle{height:31px;border-radius:7px;background:#303238;color:#9c9fa6;font-size:12px;font-weight:750}.stem-toggle[aria-pressed=true]{background:var(--accent);color:#241b0f}.stem-toggle.mute[aria-pressed=true]{background:#636771;color:white}.stem-gain{width:100%;min-width:0}.stem-value{font-size:10px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:359px){.stem-row{gap:4px;grid-template-columns:minmax(46px,1fr) 26px 26px minmax(48px,2fr) 28px}}

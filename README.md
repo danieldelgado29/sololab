@@ -1,4 +1,4 @@
-# SoloLab V1.02
+# SoloLab V1.03
 PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentizar conservando la afinación. Diseño para iPhone, también usable desde escritorio.
 
 ## Instalación
@@ -6,7 +6,7 @@ PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentiz
 - En Safari de iPhone: abrir la URL, Compartir → Añadir a pantalla de inicio.
 - Abrir un audio desde Archivos (MP3, WAV o M4A, según los códecs del navegador). Los videos locales solo funcionan cuando el navegador puede decodificar su audio.
 - Pulsar el botón Guardar si se quiere una copia en la biblioteca local; el archivo original no se modifica.
-- El service worker precarga todos los recursos propios y permite usar la PWA sin conexión después de la primera carga.
+- El service worker precarga los recursos propios y permite usar el reproductor sin conexión después de la primera carga. La IA necesita descargar el modelo y el runtime al menos una vez; no se garantiza que el navegador conserve todo el caché indefinidamente.
 - No se suben archivos de audio, ni se descargan canciones de servicios externos.
 
 ## Controles
@@ -21,7 +21,7 @@ PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentiz
 - La calidad de time stretch y los formatos de audio dependen del navegador. Validar en Safari iOS físico.
 - Límite de archivo 250 MB; archivos largos pueden consumir memoria durante la decodificación.
 - IndexedDB/localStorage pueden ser eliminados por el sistema o el usuario; guarda tus originales.
-- Transposición independiente, corrección fina de pitch y separación instrumental no se incluyen aún.
+- Transposición independiente y corrección fina de pitch no se incluyen aún.
 - No contiene música de ejemplo; importa material propio o autorizado.
 
 ## Servir localmente
@@ -38,3 +38,14 @@ WaveSurfer.js 7.12.12, incluidas las regiones, vendorizado localmente bajo BSD 3
 - Espacio y botón central alternan reproducir/detener; Inicio vuelve al punto A activo o al inicio.
 - Velocidad en pasos de 5%, selector directo, del 25% al 150%.
 - Clic en el ciclo alterna activo ámbar/desactivado gris, conservando los límites A/B.
+
+
+### V1.03 · Onda continua, arrastrar y soltar, Pistas IA (beta)
+- Onda de picos continua, canales estéreo separados cuando corresponde, resolución de decodificación visual 22.05 kHz.
+- Arrastra desde Finder un archivo de audio/video local a cualquier parte de la ventana.
+- Selecciona un loop de hasta 30 segundos o separa hasta 20 segundos desde el cursor sin loop. Se añade hasta 1.5 s de contexto en cada extremo y se recorta al intervalo elegido.
+- HTDemucs 6s: guitarra, piano, batería, bajo, voz y otros. La inferencia se ejecuta localmente en un Web Worker con ONNX Runtime Web, sin subir audio. Primera descarga del modelo: 136 MB, más el runtime. Modelo fijado a una revisión y SHA-256; caché independiente del caché de la app. GitHub Pages no proporciona aislamiento entre orígenes: WASM de un solo hilo.
+- La mezcla se abre como fragmento temporal con tiempos relativos a ese fragmento y loop completo inicialmente activo. Solo guitarra por defecto, con S/M, volumen por pista, mezcla general y exportación WAV. Volver al original recupera la canción, sus puntos A/B y el zoom. Los resultados de separación son temporales; exporta la mezcla para conservarla. La calidad de guitarra/piano no es perfecta y puede incluir otros instrumentos.
+- La separación en Safari/iPhone físico necesita validación; si el dispositivo no tiene memoria suficiente, el procesamiento puede fallar o el sistema puede cerrar la página. La canción original no se altera. El reproductor sigue funcionando sin IA.
+- Modelo MIT: https://huggingface.co/StemSplitio/htdemucs-6s-onnx (revisión 49df9b6989cf2150840ea65b0bef77a2e471b678). Arquitectura/entrenamiento: https://github.com/facebookresearch/demucs. Exportación ONNX MIT: https://github.com/StemSplit/demucs-onnx. Runtime MIT: https://github.com/microsoft/onnxruntime, versión 1.31.1.
+- Prueba de algoritmos: `node tests/stems-core.mjs`. Prueba de extremo a extremo con los pesos auténticos y el runtime: descarga el ONNX de la revisión anterior, instala `onnxruntime-web@1.31.1`, define SOLOLAB_TEST_MODEL (archivo ONNX) y SOLOLAB_TEST_ORT (dist de ONNX Runtime), ejecuta `python tests/serve-model.py` y, en otra terminal con Playwright, `node tests/stems-browser.cjs`. Solo se usan señales de calibración, sin música.
