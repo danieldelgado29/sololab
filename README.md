@@ -1,4 +1,4 @@
-# SoloLab V1.01
+# SoloLab V1.02
 PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentizar conservando la afinación. Diseño para iPhone, también usable desde escritorio.
 
 ## Instalación
@@ -32,3 +32,9 @@ Abrir http://localhost:8080. Para publicar en GitHub Pages, usar rama main, dire
 
 ## Dependencias
 WaveSurfer.js 7.12.12, incluidas las regiones, vendorizado localmente bajo BSD 3-Clause. Fuente: https://github.com/katspaugh/wavesurfer.js. Licencia: vendor/WAVESURFER-LICENSE.txt.
+
+### V1.02 · Controles Mac y ciclo
+- Pellizco del trackpad: eventos Ctrl+rueda y GestureEvent dirigidos al zoom de la onda, conservando su ancla.
+- Espacio y botón central alternan reproducir/detener; Inicio vuelve al punto A activo o al inicio.
+- Velocidad en pasos de 5%, selector directo, del 25% al 150%.
+- Clic en el ciclo alterna activo ámbar/desactivado gris, conservando los límites A/B.

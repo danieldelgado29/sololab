@@ -3,7 +3,7 @@ import RegionsPlugin from './vendor/regions.esm.js';
 
 const $ = id => document.getElementById(id);
 const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(el => [el.id,el]));
-const controls = ['saveBtn','zoomOut','zoomIn','zoom','fitBtn','setA','setB','aInput','bInput','aMinus','aPlus','bMinus','bPlus','loopToggle','clearLoop','saveMarker','backToA','back5','play','forward5','stop','speedMinus','speedPlus','speed','pitchToggle'];
+const controls = ['saveBtn','zoomOut','zoomIn','zoom','fitBtn','setA','setB','aInput','bInput','aMinus','aPlus','bMinus','bPlus','loopToggle','clearLoop','saveMarker','backToA','back5','play','forward5','stop','speedMinus','speedPlus','speed','speedChoice','pitchToggle'];
 const audio = new Audio();
 audio.preload = 'metadata';
 audio.preservesPitch = true;
@@ -18,9 +18,9 @@ const ws = WaveSurfer.create({
 });
 const regions = ws.registerPlugin(RegionsPlugin.create());
 
-const state = {file:null,key:null,duration:0,a:0,b:0,loop:false,rate:100,pitch:true,markerId:null,markers:[],region:null,saved:false,loading:false,loadId:0,raf:0};
+const state = {file:null,key:null,duration:0,a:0,b:0,loop:false,cycleDefined:false,rate:100,pitch:true,markerId:null,markers:[],region:null,saved:false,loading:false,loadId:0,raf:0};
 let loopSeeking = false, lastLoopTrigger=0;
-let zoomLevel=0, cycleGesture=null, pinchGesture=null, pinchFrame=0, pinchPending=null, suppressWaveClickUntil=0;
+let zoomLevel=0, cycleGesture=null, pinchGesture=null, desktopGesture=null, pinchFrame=0, pinchPending=null, suppressWaveClickUntil=0;
 let visible={start:0,end:0,width:0,total:0}, viewportFrame=0;
 const presets = [...document.querySelectorAll('[data-rate]')];
 const clamp = (n,min,max)=>Math.max(min,Math.min(max,n));
@@ -42,19 +42,19 @@ function bytes(n){return n<1024*1024 ? (n/1024).toFixed(0)+' KB' : (n/(1024*1024
 function status(msg){ui.status.textContent=msg;}
 function enable(on){controls.forEach(id=>ui[id].disabled=!on);presets.forEach(el=>el.disabled=!on);ui.cycleLane.setAttribute('aria-disabled',String(!on));}
 function setSwitch(el,value){el.setAttribute('aria-checked',String(!!value));}
-function updatePlayUI(){const p=!audio.paused&&!audio.ended;ui.playIcon.hidden=p;ui.pauseIcon.hidden=!p;ui.play.setAttribute('aria-label',p?'Pausar':'Reproducir');}
+function updatePlayUI(){const p=!audio.paused&&!audio.ended;ui.playIcon.toggleAttribute("hidden",p);ui.stopIcon.toggleAttribute("hidden",!p);ui.play.setAttribute('aria-label',p?'Detener':'Reproducir');}
 function updateTime(){ui.timeNow.textContent=format(audio.currentTime);ui.timeTotal.textContent=format(state.duration);renderCycleCursor();}
 function readLocal(key,fallback){try {return JSON.parse(localStorage.getItem(key)||'null')??fallback;}catch{return fallback;}}
 function saveLocal(key,v){try{localStorage.setItem(key,JSON.stringify(v));}catch{status('No hay espacio para guardar preferencias.');}}
 function sessionKey(){return 'sololab:session:'+state.key;}
 function remember(){
   if(!state.key)return;
-  saveLocal(sessionKey(),{a:state.a,b:state.b,rate:state.rate,pitch:state.pitch,loop:state.loop,markers:state.markers});
+  saveLocal(sessionKey(),{a:state.a,b:state.b,rate:state.rate,pitch:state.pitch,loop:state.loop,cycleDefined:state.cycleDefined,markers:state.markers});
 }
 function setRate(rate,rememberIt=true){
-  state.rate=clamp(Math.round(Number(rate)||100),25,150);
+  state.rate=clamp(Math.round((Number(rate)||100)/5)*5,25,150);
   try{ws.setPlaybackRate(state.rate/100,state.pitch);audio.preservesPitch=state.pitch;if('webkitPreservesPitch' in audio)audio.webkitPreservesPitch=state.pitch;}catch{status('Este dispositivo no admite esa velocidad.');}
-  ui.speed.value=state.rate;
+  ui.speed.value=state.rate;ui.speedChoice.value=String(state.rate);
   ui.speedValue.textContent=state.rate;
   presets.forEach(b=>b.classList.toggle('active',Number(b.dataset.rate)===state.rate));
   renderLoopDuration();
@@ -68,12 +68,13 @@ function setBounds(a,b,{activate=false,redraw=true,persist=true}={}){
   b=clamp(Number(b)||0,a+minLen,state.duration);
   if(b-a<minLen-.001)a=Math.max(0,b-minLen);
   state.a=sec(a);state.b=sec(b);
-  if(activate)state.loop=true;
+  if(activate){state.loop=true;state.cycleDefined=true;}
   if(redraw){
-    const opts={start:state.a,end:state.b,color:state.loop?'rgba(242,172,53,.19)':'rgba(242,172,53,.055)',drag:false,resize:false};
+    const opts={start:state.a,end:state.b,color:state.loop?'rgba(242,172,53,.19)':state.cycleDefined?'rgba(145,148,155,.12)':'transparent',drag:false,resize:false};
     if(state.region&&!state.region.isRemoved)state.region.setOptions(opts);
     else state.region=regions.addRegion({...opts,id:'main-loop',minLength:minLen});
     if(state.region?.element)state.region.element.style.pointerEvents='none';
+    ui.waveFrame.style.setProperty('--cycle-wave-border',state.loop?'#ffbb4cb0':state.cycleDefined?'#82868d90':'transparent');
   }
   renderBounds();
   if(persist)remember();
@@ -93,10 +94,10 @@ function renderLoopDuration(){
 }
 function changeA(value){if(!state.duration)return;const a=clamp(value,0,Math.max(0,state.duration-.1));let b=state.b;if(b<a+.1)b=Math.min(state.duration,a+Math.max(.1,state.b-state.a));state.markerId=null;setBounds(a,b,{activate:true});renderMarkers();}
 function changeB(value){if(!state.duration)return;const b=clamp(value,Math.min(.1,state.duration),state.duration);let a=state.a;if(b<a+.1)a=Math.max(0,b-Math.max(.1,state.b-state.a));state.markerId=null;setBounds(a,b,{activate:true});renderMarkers();}
-function toggleLoop(force){state.loop=force??!state.loop;setBounds(state.a,state.b);if(state.loop&&!audio.paused)preparePlay();}
+function toggleLoop(force){state.loop=force??!state.loop;if(state.loop)state.cycleDefined=true;setBounds(state.a,state.b);if(state.loop)preparePlay();}
 function seek(t){if(!state.duration)return;ws.setTime(clamp(Number(t)||0,0,state.duration));updateTime();}
 function preparePlay(){if(state.loop&&(audio.currentTime<state.a-.02||audio.currentTime>=state.b-.01))seek(state.a);}
-async function playPause(){
+async function playStop(){
   if(!state.duration)return;
   if(!audio.paused){ws.pause();return;}
   preparePlay();
@@ -177,11 +178,11 @@ function renderCycleSelection(){
   const hasView=state.duration>0&&visible.end>visible.start;
   const a=toPosition(state.a),b=toPosition(state.b);
   const left=clamp(a,0,1),right=clamp(b,0,1);
-  const shown=hasView&&b>0&&a<1&&right>left;
-  ui.cycleSelection.hidden=!shown||!state.loop;
-  ui.cyclePlaceholder.hidden=shown&&state.loop;
-  ui.cyclePlaceholder.textContent=state.loop?'Loop fuera de vista · desplaza la onda':'Arrastra aquí para crear un loop';
-  if(!shown||!state.loop)return;
+  const shown=hasView&&state.cycleDefined&&b>0&&a<1&&right>left;
+  ui.cycleSelection.hidden=!shown;
+  ui.cyclePlaceholder.hidden=shown;
+  ui.cyclePlaceholder.textContent=state.cycleDefined?'Loop fuera de vista · desplaza la onda':'Arrastra aquí para crear un loop';
+  if(!shown)return;
   const el=ui.cycleSelection;
   el.style.left=left*100+'%';el.style.width=(right-left)*100+'%';
   el.classList.toggle('inactive',!state.loop);
@@ -211,7 +212,7 @@ function setZoom(level,{anchorTime=audio.currentTime,anchorX=.5}={}){
   refreshViewport();scheduleViewport();
 }
 function cycleMode(e){
-  if(!state.loop||ui.cycleSelection.hidden)return 'new';
+  if(!state.cycleDefined||ui.cycleSelection.hidden)return 'new';
   const r=ui.cycleLane.getBoundingClientRect(), x=e.clientX-r.left;
   const a=toPosition(state.a)*r.width,b=toPosition(state.b)*r.width;
   const hit=17;
@@ -225,7 +226,7 @@ function cycleMode(e){
 ui.cycleLane.addEventListener('pointerdown',e=>{
   if(!state.duration||state.loading||cycleGesture||!e.isPrimary||(e.pointerType==='mouse'&&e.button!==0))return;
   e.preventDefault();const rect=ui.cycleLane.getBoundingClientRect(); const view=getViewport();visible=view;
-  cycleGesture={id:e.pointerId,mode:cycleMode(e),startX:e.clientX,startT:timeAt(e,view,rect),a:state.a,b:state.b,loop:state.loop,marker:state.markerId,view,rect,moved:false};
+  cycleGesture={id:e.pointerId,mode:cycleMode(e),startX:e.clientX,startT:timeAt(e,view,rect),a:state.a,b:state.b,loop:state.loop,defined:state.cycleDefined,marker:state.markerId,view,rect,moved:false};
   ui.cycleLane.setPointerCapture(e.pointerId);ui.cycleLane.classList.add('dragging');
 });
 ui.cycleLane.addEventListener('pointermove',e=>{
@@ -245,10 +246,10 @@ function endCycle(e,cancel=false){
   const g=cycleGesture;if(!g||e.pointerId!==g.id)return;
   cycleGesture=null;ui.cycleLane.classList.remove('dragging');
   if(ui.cycleLane.hasPointerCapture(e.pointerId))ui.cycleLane.releasePointerCapture(e.pointerId);
-  if(cancel&&g.moved){state.loop=g.loop;state.markerId=g.marker;setBounds(g.a,g.b,{persist:false});return;}
+  if(cancel){if(g.moved){state.loop=g.loop;state.cycleDefined=g.defined;state.markerId=g.marker;setBounds(g.a,g.b,{persist:false});}return;}
   if(g.moved){remember();renderMarkers();lastLoopTrigger=0;loopSeeking=false;seek(state.a);status('Loop seleccionado. Ajusta la velocidad para practicar.');}
   else if(g.mode==='new'){seek(timeAt(e,g.view,g.rect));}
-  else if(!state.loop){toggleLoop(true);seek(state.a);}
+  else{toggleLoop();status(state.loop?'Loop activado.':'Loop desactivado. La selección se conserva.');}
 }
 ui.cycleLane.addEventListener('pointerup',e=>endCycle(e));
 ui.cycleLane.addEventListener('pointercancel',e=>endCycle(e,true));
@@ -293,7 +294,46 @@ ui.waveFrame.addEventListener('touchmove',movePinch,{capture:true,passive:false}
 ui.waveFrame.addEventListener('touchend',endPinch,{capture:true,passive:false});
 ui.waveFrame.addEventListener('touchcancel',endPinch,{capture:true,passive:false});
 ui.waveFrame.addEventListener('click',e=>{if(performance.now()<suppressWaveClickUntil){e.preventDefault();e.stopImmediatePropagation();}},{capture:true});
-for(const event of ['gesturestart','gesturechange','gestureend'])ui.waveFrame.addEventListener(event,e=>{if(state.duration&&e.cancelable)e.preventDefault();},{passive:false});
+// Desktop trackpads: Chromium/Firefox expose pinch as Ctrl+wheel; Safari uses GestureEvent.
+function desktopAnchor(e){
+  const rect=ui.waveFrame.getBoundingClientRect(),v=getViewport();
+  if(Number.isFinite(e.clientX)&&Number.isFinite(e.clientY)&&e.clientX>=rect.left&&e.clientX<=rect.right&&e.clientY>=rect.top&&e.clientY<=rect.bottom){
+    const x=clamp((e.clientX-rect.left)/Math.max(1,rect.width),0,1);
+    return {x,time:v.start+(v.end-v.start)*x};
+  }
+  return {x:.5,time:audio.currentTime};
+}
+function queueDesktopZoom(level,anchor){
+  pinchPending={time:anchor.time,x:anchor.x,level:clamp(level,0,5)};
+  if(!pinchFrame)pinchFrame=requestAnimationFrame(applyPinch);
+}
+window.addEventListener('wheel',e=>{
+  if(!state.duration||!e.ctrlKey)return;
+  if(e.cancelable)e.preventDefault();
+  if(pinchGesture||desktopGesture)return;
+  const scale=e.deltaMode===1?16:e.deltaMode===2?innerHeight:1;
+  const anchor=pinchPending?{time:pinchPending.time,x:pinchPending.x}:desktopAnchor(e);
+  queueDesktopZoom((pinchPending?.level??zoomLevel)-e.deltaY*scale*.008,anchor);
+},{capture:true,passive:false});
+window.addEventListener('gesturestart',e=>{
+  if(!state.duration)return;
+  if(e.cancelable)e.preventDefault();
+  if(pinchGesture)return;
+  desktopGesture={level:zoomLevel,...desktopAnchor(e)};
+},{capture:true,passive:false});
+window.addEventListener('gesturechange',e=>{
+  if(!state.duration)return;
+  if(e.cancelable)e.preventDefault();
+  if(pinchGesture||!desktopGesture||!(e.scale>0))return;
+  queueDesktopZoom(desktopGesture.level+Math.log2(e.scale),desktopGesture);
+},{capture:true,passive:false});
+window.addEventListener('gestureend',e=>{
+  if(!state.duration)return;
+  if(e.cancelable)e.preventDefault();
+  if(!desktopGesture)return;
+  desktopGesture=null;
+  if(pinchFrame){cancelAnimationFrame(pinchFrame);applyPinch();}
+},{capture:true,passive:false});
 
 // IndexedDB stores only files explicitly saved by the user.
 const DB='sololab-local-v1'; let dbPromise;
@@ -344,8 +384,8 @@ function renderMarkers(){
   });
 }
 function resetPlayer(){
-  ws.pause();state.duration=0;state.loop=false;state.a=0;state.b=0;state.markers=[];state.markerId=null;state.region=null;state.saved=false;
-  regions.clearRegions();zoomLevel=0;visible={start:0,end:0,width:0,total:0};renderRuler();renderCycleSelection();renderCycleCursor();renderLoopDuration();
+  ws.pause();state.duration=0;state.loop=false;state.cycleDefined=false;state.a=0;state.b=0;state.markers=[];state.markerId=null;state.region=null;state.saved=false;
+  regions.clearRegions();if(pinchFrame)cancelAnimationFrame(pinchFrame);pinchFrame=0;pinchPending=null;pinchGesture=null;desktopGesture=null;zoomLevel=0;visible={start:0,end:0,width:0,total:0};renderRuler();renderCycleSelection();renderCycleCursor();renderLoopDuration();
   ui.aInput.value=ui.bInput.value='00:00.000';ui.loopLength.textContent='Duración —';ui.timeNow.textContent=ui.timeTotal.textContent='00:00.000';setSwitch(ui.loopToggle,false);renderMarkers();enable(false);ui.zoom.value=0;ui.zoomLabel.textContent='1×';updatePlayUI();
 }
 async function loadFile(file,key=keyFor(file),saved=false){
@@ -363,6 +403,7 @@ async function loadFile(file,key=keyFor(file),saved=false){
     state.pitch=old.pitch!==false;setSwitch(ui.pitchToggle,state.pitch);
     state.rate=clamp(old.rate||100,25,150);setRate(state.rate,false);
     state.loop=old.loop===true;
+    state.cycleDefined=old.cycleDefined??(state.loop||Number(old.a)>0||(old.b!=null&&Math.abs(old.b-Math.min(10,d))>.001));
     setBounds(clamp(old.a||0,0,d),clamp(old.b??Math.min(10,d),0,d),{persist:false});
     setZoom(0);seek(0);enable(true);ui.fileMeta.textContent=bytes(file.size)+' · '+format(d)+(saved?' · Guardada':'');
     ui.saveBtn.title=saved?'Guardada en el dispositivo':'Guardar canción';
@@ -388,16 +429,17 @@ for(const [el,which] of [[ui.aInput,'a'],[ui.bInput,'b']]){
   el.addEventListener('blur',()=>{setTimeout(renderBounds,0);});
 }
 ui.loopToggle.onclick=()=>toggleLoop();
-ui.clearLoop.onclick=()=>{state.loop=false;state.markerId=null;setBounds(0,Math.min(10,state.duration));renderMarkers();};
+ui.clearLoop.onclick=()=>{state.loop=false;state.cycleDefined=false;state.markerId=null;setBounds(0,Math.min(10,state.duration));renderMarkers();};
 ui.saveMarker.onclick=()=>{if(!state.duration)return;ui.markerName.value='Loop '+(state.markers.length+1);ui.markerPreview.textContent=format(state.a)+' — '+format(state.b);ui.markerDialog.showModal();ui.markerName.select();};
 ui.closeMarker.onclick=()=>ui.markerDialog.close();
 ui.markerForm.onsubmit=e=>{e.preventDefault();const name=ui.markerName.value.trim();if(!name)return;const m={id:crypto.randomUUID?.()||String(Date.now()),name,a:state.a,b:state.b,rate:state.rate,pitch:state.pitch};state.markers.push(m);state.markerId=m.id;remember();renderMarkers();ui.markerDialog.close();status('Loop guardado.');};
 ui.backToA.onclick=()=>seek(state.a);
 ui.back5.onclick=()=>seek(audio.currentTime-5);
 ui.forward5.onclick=()=>seek(audio.currentTime+5);
-ui.play.onclick=playPause;
+ui.play.onclick=playStop;
 ui.stop.onclick=()=>{ws.pause();seek(state.loop?state.a:0);};
 ui.speed.oninput=()=>setRate(ui.speed.value);
+ui.speedChoice.onchange=()=>setRate(ui.speedChoice.value);
 ui.speedMinus.onclick=()=>setRate(state.rate-5);
 ui.speedPlus.onclick=()=>setRate(state.rate+5);
 presets.forEach(p=>p.onclick=()=>setRate(p.dataset.rate));
@@ -408,15 +450,20 @@ ui.zoomIn.onclick=()=>setZoom(zoomLevel+.5);
 ui.fitBtn.onclick=()=>setZoom(0);
 window.addEventListener('resize',()=>{if(state.duration)setZoom(zoomLevel);});
 document.addEventListener('keydown',e=>{
-  if(!state.duration||e.target.closest('input,textarea,button,dialog,[contenteditable]')||e.ctrlKey||e.metaKey||e.altKey)return;
-  if(e.code==='Space'){e.preventDefault();playPause();}
-  else if(e.key.toLowerCase()==='a')changeA(audio.currentTime);
+  if(!state.duration||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return;
+  const target=e.target;
+  if(e.code==='Space'||e.key===' '){
+    if(target.closest('textarea,select,input:not([type=range]),[contenteditable]'))return;
+    e.preventDefault();e.stopPropagation();if(!e.repeat)playStop();return;
+  }
+  if(target.closest('input,textarea,select,button,dialog,[contenteditable]'))return;
+  if(e.key.toLowerCase()==='a')changeA(audio.currentTime);
   else if(e.key.toLowerCase()==='b')changeB(audio.currentTime);
   else if(e.key.toLowerCase()==='l')toggleLoop();
   else if(e.key==='ArrowLeft'){e.preventDefault();seek(audio.currentTime-1);}
   else if(e.key==='ArrowRight'){e.preventDefault();seek(audio.currentTime+1);}
-});
+},{capture:true});
 if('serviceWorker' in navigator){
-  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{ui.offlineStatus.textContent='V1.01 · Offline listo';}).catch(()=>{ui.offlineStatus.textContent='V1.01 · Sin caché';});
+  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{ui.offlineStatus.textContent='V1.02 · Offline listo';}).catch(()=>{ui.offlineStatus.textContent='V1.02 · Sin caché';});
 }
 // Exposes no audio or account data. Static app, no network requests besides its own assets.
