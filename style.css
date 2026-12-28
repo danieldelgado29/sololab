@@ -70,3 +70,7 @@
 @media(min-width:650px){.eq-graph{height:260px}}
 .eq-play{color:#21170a;background:var(--accent);border-color:#b17a26}
 @media(max-width:380px){.guitar-eq{padding:10px 8px}.eq-actions{gap:4px}.eq-actions .eq-btn{padding:0 6px}.guitar-eq h3{font-size:12px}}
+
+/* Non-modal EQ floats outside the waveform layout. No scroll animation or audio rebuild. */
+.guitar-eq{position:fixed;z-index:25;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;margin:0;contain:layout paint;box-shadow:0 10px 42px #000a;background:#181b1e}
+@media(min-width:1000px){.guitar-eq{left:auto;right:20px;transform:none;width:min(500px,calc(100vw - 40px));bottom:20px}}

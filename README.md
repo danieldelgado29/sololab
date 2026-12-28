@@ -1,4 +1,4 @@
-# SoloLab V1.05
+# SoloLab V1.06
 PWA independiente para estudiar audio local, repetir fragmentos A–B y ralentizar conservando la afinación. Diseño para iPhone, también usable desde escritorio.
 
 ## Instalación
@@ -64,3 +64,9 @@ WaveSurfer.js 7.12.12, incluidas las regiones, vendorizado localmente bajo BSD 3
 - Las seis pistas se enrutan por canales estéreo independientes con ganancia y Solo/Mute en tiempo real. En navegadores compatibles se usa un WAV discreto de 12 canales con un único reloj; Safari/iOS usa seis WAV estéreo sincronizados. La pista original se reproduce sin EQ. Mover los nodos o cambiar volumen, Solo/Mute no recarga ni detiene el audio, tampoco a velocidad reducida. La onda muestra una referencia fija de la mezcla sin EQ, así no salta al editar. En mezclas con realces fuertes, reduce el volumen de guitarra si se produce saturación.
 - Los ajustes del EQ se guardan con el proyecto de separación sin modificar sus muestras originales; exportar mezcla renderiza el EQ y evita clipping de exportación. Los archivos de la versión anterior se abren con EQ plano.
 - Pruebas: iniciar `python tests/serve-fixture.py` en el directorio del proyecto, ejecutar `node tests/eq-browser.cjs` con Playwright y CHROMIUM_EXECUTABLE si corresponde. La prueba usa tonos de calibración generados localmente, mide el recorte real del EQ y la invariancia del acompañamiento, volumen, mute y solo en vivo, verifica continuidad a 80% y recuperación offline. El camino Safari se ejercita con detección iPhone simulada en Chromium (no constituye una prueba de WebKit ni de un iPhone físico).
+
+
+### V1.06 · Apertura fluida del EQ
+- El EQ es un panel flotante no modal: abrir/cerrar no desplaza la página ni redimensiona la onda.
+- La curva se calcula con la función de transferencia digital de los biquads, sin crear un segundo contexto de audio ni filtros para dibujar. Se repinta solo cuando cambia la curva, la selección o el tamaño, como máximo una vez por frame.
+- Los cambios de EQ siguen llegando al motor en tiempo real; solo se actualizan los parámetros modificados, y se agrupan las escrituras de preferencias durante el arrastre. Se conserva la mezcla, los loops y las separaciones ya guardadas.

@@ -8,7 +8,20 @@ const assert=require('node:assert/strict');
    await ctx.addInitScript(()=>{
     // Inspect the real audible mix after Web Audio routing, not just the UI.
     const connect=AudioNode.prototype.connect,create=AudioContext.prototype.createMediaElementSource;
-    window.eqProbe={media:[],taps:[]};
+    window.eqProbe={media:[],taps:[],offline:0,filters:0};
+    const Offline=window.OfflineAudioContext;
+    window.OfflineAudioContext=new Proxy(Offline,{construct(target,args,newTarget){window.eqProbe.offline++;return Reflect.construct(target,args,newTarget);}});
+    const makeFilter=BaseAudioContext.prototype.createBiquadFilter;
+    BaseAudioContext.prototype.createBiquadFilter=function(){window.eqProbe.filters++;return makeFilter.call(this);};
+    window.eqProbe.startMonitor=async()=>{
+      const an=window.eqProbe.taps[0],context=an.context;
+      const source="class Probe extends AudioWorkletProcessor {constructor(){super();this.blocks=0;this.silent=0;this.port.onmessage=()=>this.port.postMessage({blocks:this.blocks,silent:this.silent});}process(inputs){const c=inputs[0]?.[0];if(c?.length){this.blocks++;let sum=0;for(const x of c)sum+=x*x;if(sum/c.length<1e-8)this.silent++;}return true;}} registerProcessor('sololab-continuity',Probe);";
+      const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+      await context.audioWorklet.addModule(url);URL.revokeObjectURL(url);
+      const node=new AudioWorkletNode(context,'sololab-continuity');connect.call(an,node);connect.call(node,context.destination);
+      window.eqProbe.monitor=node;
+      window.eqProbe.readMonitor=()=>new Promise(resolve=>{node.port.onmessage=e=>resolve(e.data);node.port.postMessage(' read');});
+    };
     AudioContext.prototype.createMediaElementSource=function(el){window.eqProbe.media.push(el);return create.call(this,el);};
     AudioNode.prototype.connect=function(dest,...args){
      if(dest instanceof AudioDestinationNode&&this.context instanceof AudioContext){
@@ -22,7 +35,7 @@ const assert=require('node:assert/strict');
    let page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://127.0.0.1:8328/');
    const dt=await page.evaluateHandle(async()=>{
-    const {encodeWave}=await import('/stems-core.mjs?v=1.05'),x=Float32Array.from({length:44100*8},(_,i)=>.1*Math.sin(i*2*Math.PI*440/44100));
+    const {encodeWave}=await import('/stems-core.mjs?v=1.06'),x=Float32Array.from({length:44100*8},(_,i)=>.1*Math.sin(i*2*Math.PI*440/44100));
     const d=new DataTransfer();d.items.add(new File([encodeWave(x,x)],'EQ calibration.wav',{type:'audio/wav'}));return d;
    });
    await page.locator('#waveFrame').dispatchEvent('drop',{dataTransfer:dt});
@@ -30,9 +43,33 @@ const assert=require('node:assert/strict');
    await page.locator('#separateBtn').click();
    await page.waitForFunction(()=>document.querySelector('#stemSave').textContent.includes('Guardada')&&!document.querySelector('#play').disabled,{},{timeout:30000});
    await page.locator('#stemAll').click();await page.waitForFunction(()=>!document.querySelector('#play').disabled);
-   await page.locator('.guitar-eq-btn').click();assert(await page.locator('#guitarEq').isVisible());
    await page.locator('#speedChoice').selectOption('80');
-   await page.locator('#eqPlay').click();await page.waitForTimeout(700);
+   await page.locator('#play').click();await page.waitForTimeout(500);
+   await page.evaluate(()=>window.eqProbe.startMonitor());
+   await page.locator('.guitar-eq-btn').scrollIntoViewIfNeeded();
+   await page.waitForTimeout(150);
+   const stats=()=>page.evaluate(async()=>({offline:window.eqProbe.offline,filters:window.eqProbe.filters,mediaSrc:window.eqProbe.media[0].src,paused:window.eqProbe.media[0].paused,clock:window.eqProbe.media[0].currentTime,ctx:window.eqProbe.taps[0].context.state,scroll:scrollY,layout:document.documentElement.scrollHeight,...await window.eqProbe.readMonitor()}));
+   const start=await stats();
+   await page.locator('.guitar-eq-btn').click();assert(await page.locator('#guitarEq').isVisible());
+   await page.waitForTimeout(300);await page.locator('#eqClose').click();
+   await page.waitForTimeout(100);await page.locator('.guitar-eq-btn').click();await page.waitForTimeout(300);
+   const finish=await stats();console.log('LIVE OPEN/CLOSE',dual?'stereo fallback':'12-channel',{audioBlocks:finish.blocks-start.blocks,silentBlocks:finish.silent-start.silent,contexts:finish.offline-start.offline,filters:finish.filters-start.filters,clockAdvanced:finish.clock-start.clock,layoutDelta:finish.layout-start.layout});
+   assert.equal(finish.offline,start.offline,'opening does not construct an audio context');
+   assert.equal(finish.filters,start.filters,'opening does not construct audio filters');
+   assert.equal(finish.layout,start.layout,'opening does not reflow the player');
+   assert.equal(finish.mediaSrc,start.mediaSrc);assert(!finish.paused&&finish.ctx==='running');
+   assert(finish.clock>start.clock+.4&&finish.blocks-start.blocks>100,'audio render clock advances during panel openings');
+   assert(finish.silent-start.silent<=2,'no silent render blocks while opening/closing EQ');
+   // Compare pure curve math against native digital biquad response, outside opening test.
+   const responseError=await page.evaluate(async()=>{
+    const {normalizeEq,createEqChain,eqResponseDb}=await import('/eq.mjs?v=1.06');
+    const eq=normalizeEq({hp:{on:true,freq:80},lp:{on:true,freq:8000},bands:[{freq:500,gain:7,q:2},{freq:2500,gain:-10,q:3}]});
+    const ctx=new OfflineAudioContext(1,1,48000),chain=createEqChain(ctx);chain.update(eq,false);
+    const freqs=Float32Array.from({length:120},(_,i)=>20*1000**(i/119)),m=new Float32Array(120),p=new Float32Array(120),db=new Float64Array(120);
+    for(const filter of chain.filters){filter.getFrequencyResponse(freqs,m,p);for(let i=0;i<db.length;i++)db[i]+=20*Math.log10(Math.max(1e-9,m[i]));}
+    const model=eqResponseDb(eq,freqs,48000);return Math.max(...db.map((d,i)=>Math.abs(d-model[i])));
+   });assert(responseError<.08,'mathematical response matches native filters: '+responseError);
+   console.log('PASS opening/closing during audible playback and analytical response');
    const inspect=()=>page.evaluate(()=>{
     const {media,taps}=window.eqProbe,an=taps[0],f=new Float32Array(an.frequencyBinCount);an.getFloatFrequencyData(f);
     const band=hz=>{const i=Math.round(hz*an.fftSize/an.context.sampleRate);return Math.max(...f.slice(i-4,i+5));};
@@ -47,6 +84,7 @@ const assert=require('node:assert/strict');
    assert(!after.paused&&after.src===before.src&&after.time>before.time+.15&&after.rate===.8,'continuous playback at reduced rate');
    if(dual)assert(after.drift<.12,'stereo fallback stays aligned');
    // Mute and volume while playing: no media reload, pause, or interruption.
+   await page.locator('#eqClose').click();
    const bass=page.locator('[data-stem="bass"]');
    await bass.locator('input').evaluate(el=>{el.value='25';el.dispatchEvent(new Event('input',{bubbles:true}));});
    await page.waitForTimeout(220);const lower=await inspect();
@@ -64,8 +102,9 @@ const assert=require('node:assert/strict');
    await page.locator('#stemAll').click();await page.waitForTimeout(240);
    assert(Math.abs((await inspect()).backing-before.backing)<3,'all stems restored without source reload');
    console.log('PASS volume, mute, unmute and solo live without media reload');
+   await page.locator('.guitar-eq-btn').click();
    const rendered=await page.evaluate(async()=>{
-    const {normalizeEq,renderEqualized}=await import('/eq.mjs?v=1.05');
+    const {normalizeEq,renderEqualized}=await import('/eq.mjs?v=1.06');
     const tone=hz=>Float32Array.from({length:44100},(_,i)=>.1*Math.sin(2*Math.PI*hz*i/44100));
     const g=tone(440),o=tone(1320),eq=normalizeEq({bands:[{freq:440,gain:-18,q:4}]});
     const [l]=await renderEqualized([g,g],[o,o],eq,44100);
@@ -82,6 +121,7 @@ const assert=require('node:assert/strict');
    assert(Number(await page.locator('#eqGain').inputValue())>0);
    await page.locator('#eqRemove').click();
    await page.screenshot({path:dual?'/tmp/sololab-eq-mobile.png':'/tmp/sololab-eq-desktop.png',fullPage:true});
+   await page.locator('#eqClose').click();
    await page.waitForFunction(()=>navigator.serviceWorker.controller!==null);
    await page.close();await ctx.setOffline(true);page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://127.0.0.1:8328/');await page.waitForFunction(()=>document.querySelector('#stemSave').textContent.includes('Guardada')&&!document.querySelector('#play').disabled,{},{timeout:30000});

@@ -1,6 +1,6 @@
-import {getRecord,listRecords,putTrack,deleteTrack,saveSeparatedProject,deleteSeparatedProject,saveProjectPrefs} from './storage.mjs?v=1.05';
-import {STEMS,LABELS,SAMPLE_RATE,LIMIT,encodeWave,splitMix,prepareLiveStems,encodeStemChannels,waveformPeaks} from './stems-core.mjs?v=1.05';
-import {normalizeEq,PracticeAudio,EqEditor,renderEqualized} from './eq.mjs?v=1.05';
+import {getRecord,listRecords,putTrack,deleteTrack,saveSeparatedProject,deleteSeparatedProject,saveProjectPrefs} from './storage.mjs?v=1.06';
+import {STEMS,LABELS,SAMPLE_RATE,LIMIT,encodeWave,splitMix,prepareLiveStems,encodeStemChannels,waveformPeaks} from './stems-core.mjs?v=1.06';
+import {normalizeEq,PracticeAudio,EqEditor,renderEqualized} from './eq.mjs?v=1.06';
 import WaveSurfer from './vendor/wavesurfer.esm.js';
 import RegionsPlugin from './vendor/regions.esm.js';
 
@@ -139,6 +139,7 @@ function preparePlay(){if(state.loop&&(audio.currentTime<state.a-.02||audio.curr
 async function startPlayback(){
   // Unlock and start both media elements inside the same user gesture on Safari.
   const resumed=practiceAudio.unlock();
+  eqEditor.setSampleRate(practiceAudio.ctx?.sampleRate);
   if(practiceAudio.kind==='stereo'){
     alignBacking();
     const started=partners.map(el=>el.play());
@@ -523,7 +524,13 @@ ui.zoom.oninput=()=>setZoom(ui.zoom.value);
 ui.zoomOut.onclick=()=>setZoom(zoomLevel-.5);
 ui.zoomIn.onclick=()=>setZoom(zoomLevel+.5);
 ui.fitBtn.onclick=()=>setZoom(0);
-window.addEventListener('resize',()=>{if(state.duration)setZoom(zoomLevel);});
+let waveformWidth=ui.waveFrame.clientWidth;
+window.addEventListener('resize',()=>{
+  const width=ui.waveFrame.clientWidth;
+  if(width===waveformWidth)return;
+  waveformWidth=width;
+  if(state.duration)setZoom(zoomLevel);
+});
 document.addEventListener('keydown',e=>{
   if(!state.duration||e.ctrlKey||e.metaKey||e.altKey||document.querySelector('dialog[open]'))return;
   const target=e.target;
@@ -539,7 +546,7 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='ArrowRight'){e.preventDefault();seek(audio.currentTime+1);}
 },{capture:true});
 if('serviceWorker' in navigator){
-  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{ui.offlineStatus.textContent='V1.05 · Offline listo';}).catch(()=>{ui.offlineStatus.textContent='V1.05 · Sin caché';});
+  navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{ui.offlineStatus.textContent='V1.06 · Offline listo';}).catch(()=>{ui.offlineStatus.textContent='V1.06 · Sin caché';});
 }
 // No audio upload: the optional separation worker only fetches static runtime and model files.
 
@@ -705,6 +712,7 @@ ui.stemSave.onclick=()=>saveStoredMode();
 function clearStemState(){
   stemRestoreSeq++;
   if(stemMode?.active&&!state.loading)rememberStemMode();
+  clearTimeout(eqSaveTimer);eqSaveTimer=0;
   removeLocal(LAST_STEM);
   if(stemJob){stemJob.worker?.terminate();stemJob=null;}
   stemMode=null;
@@ -750,7 +758,7 @@ async function startSeparation(){
     const pad=Math.round(1.5*SAMPLE_RATE),p0=Math.max(0,start-pad),p1=Math.min(decoded.length,end+pad);
     const left=decoded.getChannelData(0).slice(p0,p1);
     const right=decoded.getChannelData(decoded.numberOfChannels>1?1:0).slice(p0,p1);
-    const worker=new Worker('./stems-worker.mjs?v=1.05',{type:'module'});
+    const worker=new Worker('./stems-worker.mjs?v=1.06',{type:'module'});
     job.worker=worker;
     worker.onerror=e=>{e.preventDefault();fail(e.message||'El motor no pudo iniciarse. Revisa la conexión y la memoria disponible.');};
     worker.onmessageerror=()=>fail('No se pudo recibir el resultado.');
@@ -779,12 +787,25 @@ function buildPracticeMix(mode){
   const file=new File([files[0]],practiceName(mode),{type:'audio/wav'});
   return {kind,file,files,peaks:waveformPeaks(mix,peak),duration:mode.stems[0][0].length/SAMPLE_RATE};
 }
+let eqSaveTimer=0;
+function flushEqPrefs(){
+  if(!eqSaveTimer)return;
+  clearTimeout(eqSaveTimer);eqSaveTimer=0;
+  if(stemMode?.active&&!state.loading)rememberStemMode();
+}
 const eqEditor=new EqEditor(ui.guitarEq,eq=>{
   if(!stemMode||state.loading)return;
-  stemMode.eq=eq;practiceAudio.update(eq);rememberStemMode();
+  stemMode.eq=eq;practiceAudio.update(eq);
+  clearTimeout(eqSaveTimer);eqSaveTimer=setTimeout(flushEqPrefs,160);
 });
+function showGuitarEq(open){
+  ui.guitarEq.hidden=!open;
+  ui.stemRows.querySelector('.guitar-eq-btn')?.setAttribute('aria-expanded',String(open));
+  if(open){eqEditor.setSampleRate(practiceAudio.ctx?.sampleRate);eqEditor.draw();}
+  else flushEqPrefs();
+}
 ui.eqPlay.onclick=playStop;
-ui.eqClose.onclick=()=>{ui.guitarEq.hidden=true;ui.stemRows.querySelector('.guitar-eq-btn')?.setAttribute('aria-expanded','false');};
+ui.eqClose.onclick=()=>showGuitarEq(false);
 
 function renderStemRows(){
   ui.stemRows.replaceChildren();
@@ -803,7 +824,7 @@ function renderStemRows(){
     gain.oninput=()=>{value.textContent=gain.value+'%';s.gain=Number(gain.value)/100;refreshStemMix();};
     gain.onchange=()=>{s.gain=Number(gain.value)/100;refreshStemMix();};
     if(name==='guitar'){
-      const wrap=elem('div','stem-guitar-label');const eq=elem('button','guitar-eq-btn','EQ');eq.title='Ecualizador de guitarra';eq.setAttribute('aria-label',eq.title);eq.setAttribute('aria-expanded',String(!ui.guitarEq.hidden));eq.onclick=()=>{ui.guitarEq.hidden=!ui.guitarEq.hidden;eq.setAttribute('aria-expanded',String(!ui.guitarEq.hidden));eqEditor.draw();if(!ui.guitarEq.hidden){const r=ui.guitarEq.getBoundingClientRect();if(r.bottom>window.innerHeight||r.top<0)ui.guitarEq.scrollIntoView({block:'nearest',behavior:'smooth'});}};
+      const wrap=elem('div','stem-guitar-label');const eq=elem('button','guitar-eq-btn','EQ');eq.title='Ecualizador de guitarra';eq.setAttribute('aria-label',eq.title);eq.setAttribute('aria-controls','guitarEq');eq.setAttribute('aria-expanded',String(!ui.guitarEq.hidden));eq.onclick=()=>showGuitarEq(ui.guitarEq.hidden);
       wrap.append(label,eq);row.append(wrap,solo,mute,gain,value);
     }else row.append(label,solo,mute,gain,value);
     ui.stemRows.append(row);
