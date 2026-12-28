@@ -1,0 +1,7 @@
+{
+  "id": "./", "name":"SoloLab — Estudio de guitarra","short_name":"SoloLab",
+  "description":"Loops A–B y velocidad variable para estudiar audio local.",
+  "start_url":"./","scope":"./","display":"standalone","orientation":"any",
+  "background_color":"#121315","theme_color":"#121315","lang":"es",
+  "icons":[{"src":"./icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"./icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]
+}
